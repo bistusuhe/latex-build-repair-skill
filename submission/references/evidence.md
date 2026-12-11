@@ -1,0 +1,18 @@
+# Scientific content and evidence
+
+Use the narrowest evidence record that supports independent review. One source pointer per affected item or source block is often enough. For broader writing, keep a short Markdown or JSON ledger in the working directory, aligned with the task's evidence fields. Record target page, section, TeX path/line or label, the source file and precise locator, and whether the item is directly reported, derived, disputed or unknown. Update target locations after editing. For PDFs, use actual page text and inspect relevant pages, especially scanned text, tables and formulas. Distinguish printed page numbers from PDF page indices.
+
+| Evidence | Verification action |
+| --- | --- |
+| Direct fact | Retain sign, unit, significant digits and population/condition. Link to a page, table/row/column, data cell or source span. Group rows with the same source only when the mapping is clear. |
+| Derivation | Record the inputs and locators, calculation or transformation, unit conversion and rounding. Check whether the task authorizes a derivation and label it as such. |
+| Conflict | Preserve both locators, describe the discrepancy, and apply any explicit precedence in the request. Record the choice or flag it for confirmation. |
+| Unknown | Identify the absent source, metadata or ambiguity and its effect. Leave a clearly marked editable placeholder only when compatible with the requested deliverable. |
+
+While writing, preserve the claim's qualification and scope, especially association versus causation, negative results, comparison groups and uncertainty. For equations check scope of fraction, exponent, summation and delimiters, indices, equalities/inequalities, symbols and definition in prose. For tables compare labels, units, row/column association, footnotes and rounding against the original. In bilingual output share the same source anchors and verify both languages carry the same qualifications. For citations confirm both the claim-to-source association and the key-to-bibliographic record, using provided documents or bibliography as the primary evidence.
+
+Compare changed `.tex` and `.bib` files against their staged originals. The report names both files and gives 1-based lines on each side. Inspect `quantity` for a number paired with its written unit (including common SI prefixes and simple siunitx expressions). In ordinary tabular, tabularx and longtable layouts, `table_cell` associates the first row's column heading and the first cell's row label with each value. Whole-row moves preserve those associations. `bib_field` aligns fields by citation key and field name, including DOI, author, title and year. The report also covers raw numbers, standard math blocks, citation commands, labels and template declarations.
+
+Read the unified diff alongside the candidates. Compare group, units, and identifier spelling with the primary record at its cited location. Record the source and reason for each authorized change. Check prose qualifications, complex unit macros, multi-level or merged headers, repeated table blocks and BibTeX string expansions directly. Raw representations can differ for equivalent notation. An empty diff also occurs when a draft already contained an error. For new writing or an existing draft under correction, check the requested items against the primary material.
+
+`claim_qualifier` highlights edited lines with changes to common English and Chinese negation, significance or direction terms. Review the old and new claim against its primary source, including the group to which the claim applies. `package` records changes to common package-loading and option declarations. Pair the diff with the original error and its source line when documenting a package repair.

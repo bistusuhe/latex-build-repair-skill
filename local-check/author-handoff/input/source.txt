@@ -1,0 +1,4 @@
+Calibration record R7 (synthetic)
+The test used a 5 mg pellet.
+Peak response (a.u.): coated 18.2; bare 12.6.
+Source key optic: K. Lin, Calibration note, 2025, DOI 10.0000/fixture.reference.

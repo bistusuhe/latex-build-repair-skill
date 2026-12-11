@@ -1,0 +1,4 @@
+* text=auto
+local-check/author-handoff/input/** -text
+local-check/author-handoff/output/** -text
+*.pdf binary

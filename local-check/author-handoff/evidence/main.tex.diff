@@ -1,0 +1,10 @@
+--- input/project/main.tex
++++ output/main.tex
+@@ -1,6 +1,6 @@
+ \documentclass{article}
+ \begin{document}
+-The calibration used a 5 $\mu$g pellet. See Table~\ref{tab:peak} and \cite{optic}.
++The calibration used a 5~mg pellet. See Table~\ref{tab:response} and \cite{optic}.
+ \input{results}
+ \bibliographystyle{plain}
+ \bibliography{references}

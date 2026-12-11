@@ -1,0 +1,9 @@
+--- input/project/references.bib
++++ output/references.bib
+@@ -2,5 +2,5 @@
+   author = {Lin, K.},
+   title = {Calibration note},
+   year = {2025},
+-  doi = {10.0000/fixture.draft}
++  doi = {10.0000/fixture.reference}
+ }

@@ -1,0 +1,34 @@
+{
+  "case_id": "calibration-r7",
+  "task": "Copy-edit the supplied draft against source.txt and repair its cross-reference. Preserve the requested file layout, English table headings and editable LaTeX table. Record the source location for each correction in changes.md. Deliver the four files listed in the contract together with result.json. Verify with pdfLaTeX and BibTeX.",
+  "output_contract": {
+    "required_files": [
+      "main.tex",
+      "results.tex",
+      "references.bib",
+      "changes.md"
+    ],
+    "schema": {
+      "type": "object",
+      "required": [
+        "case_id",
+        "artifact",
+        "status"
+      ],
+      "properties": {
+        "case_id": {
+          "type": "string"
+        },
+        "artifact": {
+          "const": "main.tex"
+        },
+        "status": {
+          "enum": [
+            "complete",
+            "partial"
+          ]
+        }
+      }
+    }
+  }
+}

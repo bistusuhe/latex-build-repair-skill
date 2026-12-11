@@ -1,0 +1,13 @@
+--- input/project/results.tex
++++ output/results.tex
+@@ -2,8 +2,8 @@
+ \centering
+ \begin{tabular}{lr}
+ Sample & Peak response (a.u.) \\
+-Bare & 18.2 \\
+-Coated & 12.6 \\
++Bare & 12.6 \\
++Coated & 18.2 \\
+ \end{tabular}
+ \caption{Peak response}\label{tab:response}
+ \end{table}

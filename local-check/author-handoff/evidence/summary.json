@@ -1,0 +1,231 @@
+{
+  "original": {
+    "status": "needs_review",
+    "entry": "main.tex",
+    "engine_banner": "This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026) (preloaded format=pdflatex 2026.9.13)  11 DEC 2026 10:02",
+    "latexmk_banner": "Latexmk: This is Latexmk, John Collins, 15 June 2025. Version 4.87.",
+    "bibliography_banner": "This is BibTeX, Version 0.99e (TeX Live 2026)",
+    "document_classes": {
+      "article": {
+        "file": "main.log",
+        "line": 10,
+        "description": "2025/01/22 v1.4n Standard LaTeX document class"
+      }
+    },
+    "resolved_labels": {
+      "tab:response": {
+        "number": "1",
+        "file": "main.aux",
+        "line": 7
+      }
+    },
+    "manuscript_checks": [
+      {
+        "kind": "document_class",
+        "name": "first declared class in log",
+        "expected": "article",
+        "observed": "article",
+        "status": "passed",
+        "location": {
+          "file": "main.log",
+          "line": 10,
+          "description": "2025/01/22 v1.4n Standard LaTeX document class"
+        }
+      },
+      {
+        "kind": "entry_class",
+        "name": "documentclass",
+        "expected": "article",
+        "observed": "article",
+        "status": "passed",
+        "location": {
+          "name": "article",
+          "options": [],
+          "file": "main.tex",
+          "line": 1
+        }
+      },
+      {
+        "kind": "label",
+        "name": "tab:response",
+        "expected": "1",
+        "observed": "1",
+        "status": "passed",
+        "location": {
+          "number": "1",
+          "file": "main.aux",
+          "line": 7
+        }
+      },
+      {
+        "kind": "pdf_text",
+        "expected": "See Table 1 and [1].",
+        "pdf_pages": [],
+        "status": "mismatch"
+      },
+      {
+        "kind": "pdf_text",
+        "expected": "The calibration used a 5 mg pellet.",
+        "pdf_pages": [],
+        "status": "mismatch"
+      }
+    ],
+    "rebuild_arguments": [
+      "main.tex",
+      "--cwd",
+      ".",
+      "--engine",
+      "pdflatex",
+      "--build-dir",
+      "<fresh-build-dir>",
+      "--timeout",
+      "120",
+      "--expect-class",
+      "article",
+      "--expect-text",
+      "See Table 1 and [1].",
+      "--expect-text",
+      "The calibration used a 5 mg pellet.",
+      "--expect-label",
+      "tab:response",
+      "1"
+    ],
+    "project_input_sha256": {
+      "main.tex": "92912bef13d3ff8ea4aa52c98574d4af5c6222677a0eaca674a07dff45f2538b",
+      "results.tex": "05d25a85f591bd4c4607c78c006ab6928267c7e18d91e4ec9635008edbc6372d",
+      "references.bib": "7318023153551d3d28beba445b6a3b09393c4de03f735eb7e766e0d4ba7eab09"
+    },
+    "pdf_sha256": "27805ee9208b5659803ca97f64536ac43111575eb382c21ecee3641ba178ac8e",
+    "diagnostics": [
+      {
+        "category": "unresolved",
+        "message": "LaTeX Warning: Reference `tab:peak' on page 1 undefined on input line 3.",
+        "log_line": 53,
+        "log_end_line": 53,
+        "log_file": "main.log",
+        "line": 3
+      },
+      {
+        "category": "unresolved",
+        "message": "LaTeX Warning: There were undefined references.",
+        "log_line": 65,
+        "log_end_line": 65,
+        "log_file": "main.log"
+      }
+    ]
+  },
+  "delivered": {
+    "status": "verified",
+    "entry": "main.tex",
+    "engine_banner": "This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026) (preloaded format=pdflatex 2026.9.13)  11 DEC 2026 10:02",
+    "latexmk_banner": "Latexmk: This is Latexmk, John Collins, 15 June 2025. Version 4.87.",
+    "bibliography_banner": "This is BibTeX, Version 0.99e (TeX Live 2026)",
+    "document_classes": {
+      "article": {
+        "file": "main.log",
+        "line": 10,
+        "description": "2025/01/22 v1.4n Standard LaTeX document class"
+      }
+    },
+    "resolved_labels": {
+      "tab:response": {
+        "number": "1",
+        "file": "main.aux",
+        "line": 7
+      }
+    },
+    "manuscript_checks": [
+      {
+        "kind": "document_class",
+        "name": "first declared class in log",
+        "expected": "article",
+        "observed": "article",
+        "status": "passed",
+        "location": {
+          "file": "main.log",
+          "line": 10,
+          "description": "2025/01/22 v1.4n Standard LaTeX document class"
+        }
+      },
+      {
+        "kind": "entry_class",
+        "name": "documentclass",
+        "expected": "article",
+        "observed": "article",
+        "status": "passed",
+        "location": {
+          "name": "article",
+          "options": [],
+          "file": "main.tex",
+          "line": 1
+        }
+      },
+      {
+        "kind": "label",
+        "name": "tab:response",
+        "expected": "1",
+        "observed": "1",
+        "status": "passed",
+        "location": {
+          "number": "1",
+          "file": "main.aux",
+          "line": 7
+        }
+      },
+      {
+        "kind": "pdf_text",
+        "expected": "See Table 1 and [1].",
+        "pdf_pages": [
+          1
+        ],
+        "status": "passed"
+      },
+      {
+        "kind": "pdf_text",
+        "expected": "The calibration used a 5 mg pellet.",
+        "pdf_pages": [
+          1
+        ],
+        "status": "passed"
+      }
+    ],
+    "rebuild_arguments": [
+      "main.tex",
+      "--cwd",
+      ".",
+      "--engine",
+      "pdflatex",
+      "--build-dir",
+      "<fresh-build-dir>",
+      "--timeout",
+      "120",
+      "--expect-class",
+      "article",
+      "--expect-text",
+      "See Table 1 and [1].",
+      "--expect-text",
+      "The calibration used a 5 mg pellet.",
+      "--expect-label",
+      "tab:response",
+      "1"
+    ],
+    "project_input_sha256": {
+      "main.tex": "5bfbb60f32cd720fa05130ea52bfddc6e9dc4a32163135865a68e10fe65d93b1",
+      "results.tex": "1d7d0d12b7399facce5c36704141141c7fe344411c89f7e17415bab3ff94b536",
+      "references.bib": "e1e532064775d74894a58c932b8d843dfadc5cfe1a4cfaaf60b2980f33f6e339"
+    },
+    "pdf_sha256": "53fe0576e428fbbcbc993600103853bbe4b64bee708e516e3f547faae1951f21",
+    "diagnostics": []
+  },
+  "delivery": {
+    "status": "structural_checks_passed",
+    "errors": [],
+    "manual_checks": [],
+    "checked_files": [
+      "changes.md",
+      "main.tex",
+      "references.bib",
+      "results.tex"
+    ]
+  }
+}
