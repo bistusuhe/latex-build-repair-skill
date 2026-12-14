@@ -19,13 +19,15 @@ CAUSES = {
     "missing_class": r"File [`'‘].+?\.cls['’] not found",
     "missing_package": r"File [`'‘].+?\.sty['’] not found",
     "missing_font": r"(?:fontspec.+?(?:error|font)|font.+?(?:not found|not loadable)|cannot find (?:font|the font))",
-    "missing_file": r"(?:File [`'‘].+?['’] not found|I can't find file|couldn't open (?:database|style) file)",
+    "missing_file": r"(?:^No file |File [`'‘].+?['’] not found|I can't find file|couldn't open (?:database|style) file)",
     "package_conflict": r"Option clash for package|already defined|incompatible package",
     "undefined_command": r"Undefined control sequence",
     "permission": r"Permission denied|can't write on file|I can't write",
     "bibliography_backend": r"Could not open (?:biber|bibtex) log file|Error return from ['\"](?:biber|bibtex)\b|^\s*(?:ERROR -|I found no \S+ command)",
 }
 DIAGNOSTICS = {
+    # \include can silently omit a complete chapter while TeX still exits 0.
+    "missing_source": re.compile(r'^No file .+\.(?:tex|ltx)"?\.?$', re.I),
     "unresolved": re.compile(r"(?:citation|reference).*\bundefined\b|undefined (?:citations?|references?)", re.I),
     "duplicate_label": re.compile(r"multiply[- ]defined|multiply defined labels", re.I),
     "rerun_needed": re.compile(r"rerun to get|please (?:\(re\)run|rerun|run) (?:biber|(?:la)?tex|bibtex)|label\(s\) may have changed", re.I),
@@ -33,7 +35,8 @@ DIAGNOSTICS = {
     "layout": re.compile(r"(?:over|under)full \\[hv]box", re.I),
     "error": re.compile(r"^!|\b(?:LaTeX|Package .+?|Class .+?) Error:|\bEmergency stop\b|no\s+(?:writable|writeable)\s+cache path|^\s*ERROR -|Could not open (?:biber|bibtex) log file|Error return from ['\"](?:biber|bibtex)\b|^\s*I found no \S+ command", re.I),
 }
-REVIEW = {"error", "unresolved", "duplicate_label", "rerun_needed", "missing_glyph"}
+REVIEW = {"error", "unresolved", "duplicate_label", "rerun_needed", "missing_glyph",
+          "missing_source", "external_input"}
 
 
 def resolved_labels(aux, build):
@@ -65,6 +68,24 @@ def resolved_labels(aux, build):
     return labels
 
 
+def text_pattern(needle):
+    """Match a literal phrase without taking a suffix or prefix of a printed number."""
+    pattern = re.escape(needle)
+    if needle[0].isascii() and needle[0].isalnum():
+        pattern = r"(?<![A-Za-z0-9])" + pattern
+    if needle[0].isdigit():
+        # A decimal separator, an explicit sign or a grouped integer changes the value.
+        pattern = r"(?<![.+−-])(?<!\d,)" + pattern
+    if needle[-1].isascii() and needle[-1].isalnum():
+        pattern += r"(?![A-Za-z0-9])"
+    if needle[-1].isdigit():
+        pattern += r"(?![.,]\d)"
+    elif re.search(r"\d[.,]$", needle):
+        # The full stop in "See Table 1." must not match the prefix of "See Table 1.1."
+        pattern += r"(?!\d)"
+    return re.compile(pattern)
+
+
 def pdf_text_checks(pdf, phrases, timeout):
     error, pages = None, []
     try:
@@ -78,13 +99,8 @@ def pdf_text_checks(pdf, phrases, timeout):
         error = str(exc)
     results = []
     for phrase in phrases:
-        needle = " ".join(phrase.split())
-        pattern = re.escape(needle)
-        if needle[0].isascii() and needle[0].isalnum():
-            pattern = r"(?<![A-Za-z0-9])" + pattern
-        if needle[-1].isascii() and needle[-1].isalnum():
-            pattern += r"(?![A-Za-z0-9])"
-        found = [i for i, page in enumerate(pages, 1) if re.search(pattern, page)]
+        pattern = text_pattern(" ".join(phrase.split()))
+        found = [i for i, page in enumerate(pages, 1) if pattern.search(page)]
         item = {"kind": "pdf_text", "expected": phrase, "pdf_pages": found,
                 "status": "unavailable" if error else "passed" if found else "mismatch"}
         if error:
@@ -156,7 +172,12 @@ def log_records(text):
         message = located[3] if located else raw
         parts = [message.strip()]
         i += 1
-        if WARNING_START.match(message.lstrip()):
+        if message.startswith("No file "):
+            # TeX hard-wraps long paths at max_print_line, commonly 79 characters.
+            while i < len(lines) and len(lines[i - 1]) >= 79 and lines[i].strip() and not parts[-1].endswith("."):
+                parts.append(lines[i].strip())
+                i += 1
+        elif WARNING_START.match(message.lstrip()):
             while i < len(lines) and not parts[-1].endswith("."):
                 continuation = lines[i].strip()
                 if (not continuation or LOCATION.match(continuation) or WARNING_START.match(continuation)
@@ -171,7 +192,7 @@ def log_records(text):
 def diagnostics(text, log_file=None):
     results = []
     for start, end, located, parts in log_records(text):
-        message = " ".join(parts)
+        message = "".join(parts) if parts[0].startswith("No file ") else " ".join(parts)
         # A TeX hard wrap can also split a word such as "undefined".
         joined = "".join(parts)
         category = next((name for name, pattern in DIAGNOSTICS.items()
@@ -193,6 +214,24 @@ def diagnostics(text, log_file=None):
     return results
 
 
+DOCUMENT_SUFFIXES = {".tex", ".ltx", ".cls", ".clo", ".sty", ".def", ".cfg", ".bib", ".bbl",
+                     ".bst", ".bbx", ".cbx", ".lbx", ".pdf", ".png", ".jpg", ".jpeg", ".eps",
+                     ".svg", ".csv", ".tsv", ".dat", ".tikz", ".pgf"}
+
+
+def distribution_root():
+    """Locate the installed package tree without treating TEXMFHOME as portable."""
+    try:
+        result = subprocess.run(["kpsewhich", "-var-value=TEXMFDIST"], capture_output=True,
+                                text=True, encoding="utf-8", errors="replace", timeout=5)
+        path = Path(result.stdout.strip())
+        if not result.returncode and path.is_absolute() and path.parent != path:
+            return path
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
 def build_inputs(entry, recorder, bibliography_log, database, project, build, rc_files):
     # The .fls covers TeX. The latexmk database also records backend inputs such as local .bst files.
     paths = [line[6:] for line in recorder.splitlines() if line.startswith("INPUT ")]
@@ -201,14 +240,31 @@ def build_inputs(entry, recorder, bibliography_log, database, project, build, rc
     paths.extend(rc_files)
     recorded_md5 = re.findall(r'^  "([^"\n]+)"\s+\S+\s+\d+\s+([a-fA-F0-9]{32})\s+"', database, re.M)
     inputs = {entry.relative_to(project).as_posix(): set()}
+    external = set()
+    dist = distribution_root() if paths else None
     for path, digest in [(path, None) for path in paths] + recorded_md5:
         # Keep the spelling TeX used, including project-local symlinks.
-        candidate = Path(os.path.abspath(project / path.strip()))
-        if candidate.is_relative_to(project) and not candidate.is_relative_to(build) and not candidate.is_dir():
-            checksums = inputs.setdefault(candidate.relative_to(project).as_posix(), set())
-            if digest:
-                checksums.add(digest.lower())
-    return inputs
+        raw = Path(path.strip())
+        candidate = Path(os.path.abspath(project / raw))
+        if candidate.is_relative_to(build):
+            continue
+        if not candidate.is_relative_to(project):
+            # Always surface escaping relative paths. Absolute TeX distribution files
+            # are environment dependencies. A local absolute style must still be noted.
+            if not raw.is_absolute():
+                external.add(raw.as_posix())
+            elif raw.suffix.lower() in DOCUMENT_SUFFIXES:
+                installed = (candidate.is_relative_to(dist) if dist else
+                             any(part.lower() == "texmf-dist" for part in candidate.parts))
+                if not installed:
+                    external.add(candidate.as_posix())
+            continue
+        if candidate.is_dir():
+            continue
+        checksums = inputs.setdefault(candidate.relative_to(project).as_posix(), set())
+        if digest:
+            checksums.add(digest.lower())
+    return inputs, sorted(external)
 
 
 def input_hashes(project, inputs, started_ns, custom_rc):
@@ -240,7 +296,7 @@ def input_hashes(project, inputs, started_ns, custom_rc):
 
 
 def first_error(findings, project):
-    candidates = [item for item in findings if item["category"] == "error"]
+    candidates = [item for item in findings if item["category"] in {"error", "missing_source"}]
     if not candidates:
         return None
     actionable = [item for item in candidates if not re.search(
@@ -353,8 +409,8 @@ def main():
     recorder_text = read_text(recorder)
     rc_list = re.search(r"(?m)^Rc files read:\n((?:[ \t]+[^\n]+\n)+)", output) if args.project_rc else None
     rc_files = [line.strip() for line in rc_list[1].splitlines() if line.strip() != "NONE"] if rc_list else []
-    inputs = build_inputs(entry, recorder_text, bibliography_log, read_text(build / f"{entry.stem}.fdb_latexmk"),
-                          project, build, rc_files)
+    inputs, external = build_inputs(entry, recorder_text, bibliography_log,
+                                    read_text(build / f"{entry.stem}.fdb_latexmk"), project, build, rc_files)
     hashes = {}
     if return_code == 0 and not failure:
         if not any(line.startswith("INPUT ") for line in recorder_text.splitlines()):
@@ -376,6 +432,9 @@ def main():
     failed = failure is not None or return_code != 0 or not pdf_hash or not final_log
     findings = diagnostics(final_log, log.name)
     findings.extend(diagnostics(bibliography_log, f"{entry.stem}.blg"))
+    for path in external:
+        findings.append({"category": "external_input", "file": path,
+                         "message": f"Input outside the project: {path}. Bundle it or verify the external requirement."})
     if failed:
         findings.extend(diagnostics(output, "build-output.txt"))
     root_cause = first_error(findings, project)
@@ -432,6 +491,7 @@ def main():
         "manuscript_checks": checks,
         "passes": [{"rule": rule, "pass": int(number)} for number, rule in passes],
         "project_inputs": sorted(inputs),
+        "external_inputs": external,
         "project_input_sha256": hashes,
         "pdf": pdf.name if pdf_hash else None,
         "pdf_sha256": pdf_hash,

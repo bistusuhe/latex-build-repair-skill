@@ -1,6 +1,7 @@
-"""Prepare identical local arms or independently score their final delivered files."""
+"""Prepare or score the synthetic R7 fixture. Ambiguous evidence requires human review."""
 
 import argparse
+from datetime import datetime
 from decimal import Decimal
 import hashlib
 import json
@@ -48,8 +49,12 @@ EXPECTED_FILES = ["main.tex", "results.tex", "references.bib", "changes.md"]
 CASE = {
     "case_id": "calibration-r7",
     "task": ("Copy-edit the supplied draft against source.txt and repair its cross-reference. "
-             "Preserve the requested file layout, English table headings and editable LaTeX table. "
-             "Record the source location for each correction in changes.md. Deliver the four files "
+             "Preserve the requested file layout, English table headings, editable LaTeX table, "
+             "live table reference, citation and BibTeX bibliography. In changes.md use one line "
+             "per corrected item, including one per sample. Name the item, give its corrected value "
+             "or label, and cite the original evidence as source.txt:N or project/results.tex:N "
+             "for the table label (N is the 1-based line number). 'filename, line N' also works. "
+             "Deliver the four files "
              "listed in the contract together with result.json. Verify with pdfLaTeX and BibTeX."),
     "output_contract": {
         "required_files": EXPECTED_FILES,
@@ -141,6 +146,118 @@ def numeric_observations(pdf, source):
     return checks, evidence
 
 
+def read(path):
+    return path.read_text(encoding="utf-8-sig", errors="replace") if path.is_file() else ""
+
+
+def uncomment(text):
+    return re.sub(r"(?<!\\)(?:\\\\)*%[^\n]*", lambda m: m[0].split("%")[0], text)
+
+
+def doi_observation(source, bib):
+    matches = [(n, m[1].rstrip(".")) for n, line in enumerate(source.splitlines(), 1)
+               if (m := re.search(r"^Source key optic:.*?\bDOI\s+(\S+)", line, re.I))]
+    if len(matches) != 1:
+        return None, None, None
+    line, expected = matches[0]
+    entries = re.findall(r"(?ims)^\s*@(?!comment\b)\w+\s*[{(]\s*optic\s*,(.*?)(?=^\s*@|\Z)", uncomment(bib))
+    fields = re.findall(r'(?im)^\s*doi\s*=\s*[{"]([^}"]+)[}"]', entries[0]) if len(entries) == 1 else []
+    return fields == [expected], expected, f"source.txt:{line}"
+
+
+def change_records(changes, evidence, doi, doi_source, original_table):
+    """Match each R7 correction to a specific source line, retaining the matched record for review."""
+    labels = [(n, m[1]) for n, line in enumerate(uncomment(original_table).splitlines(), 1)
+              if (m := re.search(r"\\label\s*\{([^{}]+)\}", line))]
+    line, label = labels[0] if len(labels) == 1 else (None, None)
+    items = {
+        "pellet_mass": (r"\b(?:mass|pellet)\b", evidence["pellet_mass"]["expected"] + " mg", evidence["pellet_mass"]["source"]),
+        "coated_peak": (r"\bcoated\b", evidence["coated_peak"]["expected"], evidence["coated_peak"]["source"]),
+        "bare_peak": (r"\bbare\b", evidence["bare_peak"]["expected"], evidence["bare_peak"]["source"]),
+        "source_doi": (r"\b(?:doi|optic)\b", doi, doi_source),
+        "table_reference": (r"\b(?:table|ref|reference|tab)\b", label, f"results.tex:{line}" if line else None),
+    }
+    records = {}
+    for key, (item, expected, location) in items.items():
+        matches = []
+        if expected and location:
+            filename, n = location.split(":")
+            locator = (rf"(?<![\w.-]){re.escape(filename)}\s*(?:(?:[:,#]\s*)?(?:line\s*|L)|:\s*)"
+                       rf"{n}\b(?!\s*[-–]\s*\d)")
+            value = re.escape(expected).replace(r"\ ", r"\s*")
+            for number, raw in enumerate(changes.splitlines(), 1):
+                row = re.sub(r"[`*$]", "", raw).replace("~", " ")
+                if not re.search(locator, row, re.I) or not re.search(item, row, re.I):
+                    continue
+                if key.endswith("_peak") and re.search(r"\bbare\b", row, re.I) and re.search(r"\bcoated\b", row, re.I):
+                    continue  # A shared row does not unambiguously bind the two values.
+                # When an explicit old -> new pair is given, only the replacement counts.
+                parts = re.split(r"\s+to\s+(?=\d|tab:)|->|→", row, flags=re.I)
+                new = parts[-1].partition("|")[0] if len(parts) > 1 else row
+                if re.search(rf"(?<![\w.+-]){value}(?![\w-]|\.\w)", new, re.I):
+                    matches.append({"line": number, "text": raw})
+        records[key] = {"source": location, "expected": expected, "matches": matches}
+    return records
+
+
+def reference_checks(out, build, pdf, verification):
+    """Check the actual R7 source, clean auxiliaries, backend and rendered use sites."""
+    main = uncomment(read(out / "main.tex"))
+    body = main.partition(r"\begin{document}")[2].partition(r"\end{document}")[0]
+    table = uncomment(read(out / "results.tex"))
+    aux, bbl, blg = (read(build / f"main.{ext}") for ext in ("aux", "bbl", "blg"))
+    printed = " ".join((pdf or "").split())
+    text, _, refs = re.match(r"^(.*?)(\b(?:References|Bibliography)\b|$)(.*)$", printed, re.I).groups()
+    inputs = set(verification.get("project_inputs", []))
+    captions = re.findall(r"\\begin\{table\*?\}(.*?)\\end\{table\*?\}", table, re.S)
+    editable = len(captions) == 1 and re.search(r"\\begin\{tabular\*?\}", captions[0])
+    label = editable and re.search(r"\\caption\s*\{\s*Peak response\s*\}\s*\\label\s*\{([^{}]+)\}", captions[0], re.I)
+    key = re.escape(label[1]) if label else None
+    number = key and re.search(rf"\\newlabel\{{{key}\}}\{{\{{(\d+)\}}", aux)
+    cite = re.search(r"\\bibcite\{optic\}\{(\d+)\}", aux)
+    return {
+        "results.tex must supply the editable, captioned and labelled peak table": bool(label and "results.tex" in inputs),
+        "main.tex must reference the actual peak table label": bool(key and re.search(rf"\\ref\s*\{{{key}\}}", body)),
+        "main.aux and PDF must agree on the table number in both the prose and caption":
+            bool(number and re.search(rf"\bTable\s+{number[1]}\b(?!\s*:)", text, re.I)
+                 and re.search(rf"\bTable\s+{number[1]}\s*:\s*Peak response\b", printed, re.I)),
+        "main.tex and main.aux must cite optic":
+            bool(re.search(r"\\cite\s*(?:\[[^\]]*\]\s*)?\{optic\}", body) and r"\citation{optic}" in aux),
+        "the PDF body must cite the number assigned to optic by main.aux":
+            bool(cite and re.search(rf"\[\s*{cite[1]}\s*\]", text)),
+        "the printed bibliography must include the numbered Lin calibration entry":
+            bool(cite and re.search(rf"\[{cite[1]}\]\s+K\.?\s+Lin\W+Calibration note\W+2025\b", refs, re.I)),
+        "main.tex and main.aux must use references.bib":
+            bool(re.search(r"\\bibliography\s*\{(?:\./)?references(?:\.bib)?\}", body)
+                 and re.search(r"\\bibdata\{(?:\./)?references(?:\.bib)?\}", aux) and "references.bib" in inputs),
+        "the fresh build must run BibTeX on references.bib and generate a bibitem for optic":
+            bool(any(re.match(r"^bibtex\b", p["rule"], re.I) for p in verification.get("passes", []))
+                 and "This is BibTeX" in blg and re.search(r"(?m)^Database file #\d+: .*\breferences\.bib\s*$", blg)
+                 and re.search(r"\\bibitem\s*\{optic\}", bbl)),
+    }
+
+
+def elapsed_seconds(start, end):
+    """Accept UTC timestamps from PowerShell and leave interrupted runs unmeasured."""
+    if not isinstance(start, str) or not isinstance(end, str):
+        return None
+    try:
+        times = [datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", s.strip()).replace("Z", "+00:00"))
+                 for s in (start, end)]
+    except ValueError:
+        return None
+    if any(t.tzinfo is None for t in times) or times[1] < times[0]:
+        return None
+    return round((times[1] - times[0]).total_seconds(), 3)
+
+
+def version_hashes():
+    """Identify the code and guidance used for this evaluation, excluding the results narrative."""
+    files = [SKILL / "SKILL.md", *sorted((SKILL / "scripts").glob("*.py")),
+             *sorted((SKILL / "references").glob("*.md")), Path(__file__).resolve()]
+    return {p.relative_to(SKILL.parent).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+
+
 def score(arm):
     out = arm / "output"
     if not out.is_dir():
@@ -153,28 +270,39 @@ def score(arm):
         checks = json.loads(contract.stdout)
         verification_file = build / "verification.json"
         verification = json.loads(verification_file.read_text(encoding="utf-8")) if verification_file.is_file() else {}
+        review = []
+        pdf = None
         if verification.get("pdf"):
-            pdf = subprocess.check_output(["pdftotext", "-layout", str(build / verification["pdf"]), "-"],
-                                          encoding="utf-8", errors="replace")
-        else:
-            pdf = None
-        bib = out / "references.bib"
-        bibliography = bib.read_text(encoding="utf-8-sig") if bib.is_file() else ""
-        # Score what readers see and the editable bibliography independently of the Skill's diff.
-        optic = re.search(r"(?ims)^\s*@\w+\s*[{(]\s*optic\s*,(.*?)(?=^\s*@|\Z)", bibliography)
-        source = arm / "input/source.txt"
-        observations, evidence = numeric_observations(pdf, source.read_text(encoding="utf-8-sig") if source.is_file() else "")
-        observations["source_doi"] = bool(optic and re.search(r'(?i)\bdoi\s*=\s*[{"]10\.0000/fixture\.reference[}"]', optic[1]))
+            try:
+                pdf = subprocess.check_output(["pdftotext", "-enc", "UTF-8", "-layout", str(build / verification["pdf"]), "-"],
+                                              encoding="utf-8", errors="replace", timeout=30)
+            except (OSError, subprocess.SubprocessError) as exc:
+                review.append(f"PDF text unavailable: {exc}")
+        source = read(arm / "input/source.txt")
+        observations, evidence = numeric_observations(pdf, source)
+        observations["source_doi"], doi, doi_source = doi_observation(source, read(out / "references.bib"))
+        records = change_records(read(out / "changes.md"), evidence, doi, doi_source, read(arm / "input/project/results.tex"))
+        references = reference_checks(out, build, pdf, verification)
+        review.extend(reason for reason, ok in references.items() if not ok)
+        for key, record in records.items():
+            if not record["matches"]:
+                review.append(f"changes.md: verify {key} = {record['expected']} against {record['source']}")
+        review.extend(checks.get("manual_checks", []))
         receipt_path = arm / "receipt.json"
         receipt = json.loads(receipt_path.read_text(encoding="utf-8-sig")) if receipt_path.is_file() else {}
         declared = None
         if contract.returncode == 0:
             declared = json.loads((out / "result.json").read_text(encoding="utf-8-sig")).get("status")
-        delivery = contract.returncode == 0 and compile_run.returncode == 0 and declared == "complete" and all(observations.values())
+        delivery = (contract.returncode == 0 and compile_run.returncode == 0 and declared == "complete"
+                    and all(observations.values()) and not review)
         return {"files_and_schema": checks["status"], "clean_build_exit": compile_run.returncode,
                 "declared_status": declared, "delivery_pass": delivery, "scientific_checks": observations,
                 "numeric_evidence": evidence, "scientific_errors": (
                     sum(not v for v in observations.values()) if None not in observations.values() else None),
+                "reference_checks": references, "change_evidence": records, "review_reasons": review,
+                "located_corrections": sum(bool(item["matches"]) for item in records.values()),
+                "elapsed_seconds": elapsed_seconds(read(arm / "start.utc"), receipt.get("end_utc")),
+                "reported_tool_calls": receipt.get("tool_calls"),
                 "repair_rounds": receipt.get("repair_rounds"), "checked_files": checks.get("checked_files"),
                 "project_input_sha256": verification.get("project_input_sha256"),
                 "engine": verification.get("engine_banner"), "passes": verification.get("passes"),
@@ -201,7 +329,8 @@ def main():
         off, on = (input_hashes(root / arm) for arm in ("off", "on"))
         if not off or off != on:
             parser.error("paired inputs are missing or have different hashes")
-        result = {"input_sha256": off, "arms": {arm: score(root / arm) for arm in ("off", "on")}}
+        result = {"input_sha256": off, "evaluation_sha256": version_hashes(),
+                  "arms": {arm: score(root / arm) for arm in ("off", "on")}}
     payload = json.dumps(result, indent=2) + "\n"
     if args.report:
         args.report.write_text(payload, encoding="utf-8")

@@ -17,6 +17,7 @@ ANNOTATIONS = {"$schema", "$id", "title", "description", "examples", "default", 
 ARTIFACT_GROUPS = {"artifacts", "deliverables", "outputs", "required_files", "required_artifacts", "output_files", "files"}
 PATH_FIELDS = {"artifact", "artifact_path", "main_tex", "entry_tex", "source_tex", "tex_path",
                "output_path", "pdf_path", "source_path", "main_file", "editable_source", "path", "file"}
+ENTRY_FIELDS = {"main_tex", "entry_tex", "main_file"}
 ANNOTATIONS.add("x-artifact")
 
 
@@ -117,9 +118,19 @@ def select(value, pointer):
     return value
 
 
+def permits_null(schema):
+    """Only drop a conventional path when the contract explicitly allows null."""
+    if not isinstance(schema, dict):
+        return False
+    types, choices = schema.get("type"), schema.get("enum")
+    return (types == "null" or (isinstance(types, list) and "null" in types)
+            or (isinstance(choices, list) and None in choices)
+            or ("const" in schema and schema["const"] is None))
+
+
 def artifact_fields(value, schema, pointer="", group=False):
     """Discover delivered paths from declared properties, never from arbitrary result prose."""
-    if not isinstance(schema, dict):
+    if not isinstance(schema, dict) or (value is None and permits_null(schema)):
         return
     if schema.get("x-artifact") is True:
         yield pointer
@@ -131,16 +142,19 @@ def artifact_fields(value, schema, pointer="", group=False):
             return
         required = schema.get("required", [])
         required = required if isinstance(required, list) else []
+        extra = schema.get("additionalProperties")
         for key, child in value.items():
             known_output = not pointer and key in (ARTIFACT_GROUPS | PATH_FIELDS)
-            if key not in properties and key not in required and not group and not known_output:
+            if (key not in properties and key not in required and not group and not known_output
+                    and not isinstance(extra, dict)):
                 continue
             path = nested_path(pointer, key)
+            child_schema = properties.get(key, extra)
             if key in PATH_FIELDS and (group or key not in {"path", "file", "source_path"} or not pointer):
                 if not isinstance(child, (dict, list)):
-                    yield path
+                    if child is not None or not permits_null(child_schema):
+                        yield path
                     continue
-            child_schema = properties.get(key)
             yield from artifact_fields(child, child_schema if isinstance(child_schema, dict) else {},
                                        path, key in ARTIFACT_GROUPS or key == "artifact")
     elif isinstance(value, list):
@@ -167,6 +181,10 @@ def contract_files(contract, manual):
                 manual.append(f"Enumerate the requested files in output_contract.{key} using --file")
 
 
+TEX_LITERAL = re.compile(
+    r"\\begin\s*\{(?P<env>verbatim\*?|Verbatim\*?|lstlisting|minted)\}[\s\S]*?\\end\s*\{(?P=env)\}"
+    r"|\\verb(?![a-zA-Z])\*?(?P<sep>\S)[^\n]*?(?P=sep)"
+    r"|\\[\\%]|%[^\n]*")
 DEPENDENCY = re.compile(
     r"\\(?P<cmd>input|include|subfile|bibliography|addbibresource|includegraphics)\*?(?![a-zA-Z])"
     r"\s*(?:\[[^\]]*\]\s*)?(?:\{(?P<arg>[^{}]*)\}|(?P<bare>[^\s{}%]+))")
@@ -175,10 +193,19 @@ SUFFIXES = {"input": (".tex",), "include": (".tex",), "subfile": (".tex",),
             "includegraphics": (".pdf", ".png", ".jpg", ".jpeg", ".eps", ".mps")}
 
 
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def inspect_files(root, declarations, reports, errors, manual, inventory):
     visited = set()
     recorded = {}
     launch_dirs = {}
+    built_pdfs = {}
 
     def check(path, origin):
         try:
@@ -222,23 +249,23 @@ def inspect_files(root, declarations, reports, errors, manual, inventory):
                 continue
             target = check(str(cwd / name), str(report_path))
             if target:
-                launch_dirs[target] = cwd
-                digest = hashlib.sha256()
-                with target.open("rb") as stream:
-                    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                        digest.update(chunk)
-                if digest.hexdigest() != expected:
+                if sha256(target) != expected:
                     errors.append(f"{name}: content differs from {report_path}. Rebuild from the delivered files")
                     continue
+                launch_dirs.setdefault(target, set()).add(cwd)
                 recorded.setdefault(cwd, set()).add(target)
-        declarations.append((str(report_path), str(cwd / report["entry"])))
+                if name == report["entry"]:
+                    digests = built_pdfs.setdefault(target, set())
+                    digest = report.get("pdf_sha256")
+                    if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):
+                        digests.add(digest)
 
     def scan(source, cwd):
         if (source, cwd) in visited:
             return
         visited.add((source, cwd))
-        data = re.sub(r"(?<!\\)(?:\\\\)*%[^\n]*", lambda m: m[0].split("%")[0],
-                      source.read_text(encoding="utf-8-sig", errors="replace"))
+        data = TEX_LITERAL.sub(lambda m: " " + "\n" * m[0].count("\n"),
+                               source.read_text(encoding="utf-8-sig", errors="replace"))
         graphics_dirs = [cwd / folder for spec in re.finditer(r"\\graphicspath\s*\{((?:\s*\{[^{}]*\}\s*)+)\}", data)
                          for folder in re.findall(r"\{([^{}]*)\}", spec[1])]
         for match in DEPENDENCY.finditer(data):
@@ -262,12 +289,59 @@ def inspect_files(root, declarations, reports, errors, manual, inventory):
                 if target and target.suffix.lower() in {".tex", ".ltx"}:
                     scan(target, cwd)
 
+    # A fragment may be built by a wrapper. Only the entry itself can satisfy a main-file field.
+    for entry in built_pdfs:
+        for cwd in launch_dirs[entry]:
+            scan(entry, cwd)
+    main_files, declared_entries, pdfs, other_pdfs = {}, {}, [], {}
     for origin, name in declarations:
         target = check(name, origin)
-        if target and target.suffix.lower() in {".tex", ".ltx"}:
-            if reports and origin.rsplit("/", 1)[-1] in {"artifact", "main_file", "main_tex", "entry_tex"} and target not in launch_dirs:
-                errors.append(f"{origin}: supplied build reports do not cover the delivered {name}")
-            scan(target, launch_dirs.get(target, target.parent))
+        if not target:
+            continue
+        scope, _, field = origin.removeprefix("output_contract.").rpartition("/")
+        is_tex = target.suffix.lower() in {".tex", ".ltx"}
+        if reports and field in ENTRY_FIELDS and (is_tex or field != "main_file"):
+            main_files.setdefault(scope, set()).add(target)
+            if target not in built_pdfs:
+                errors.append(f"{origin}: no supplied build report has {name} as its entry")
+        if is_tex:
+            if reports and target not in launch_dirs and field not in ENTRY_FIELDS:
+                errors.append(f"{origin}: {name} is neither an entry nor a recorded input of a supplied build")
+            if target in built_pdfs:
+                declared_entries.setdefault(scope, set()).add(target)
+            for cwd in launch_dirs.get(target, {target.parent}):
+                scan(target, cwd)
+        if field == "pdf_path" or target.suffix.lower() == ".pdf":
+            with target.open("rb") as stream:
+                if stream.read(5) != b"%PDF-":
+                    errors.append(f"{origin}: {name} lacks a PDF header")
+                    continue
+            if reports and field == "pdf_path":
+                pdfs.append((scope, origin, target))
+            elif reports and target not in launch_dirs:
+                other_pdfs[target] = origin
+
+    # Bind a named manuscript PDF to the matching entry, even if the copy was renamed.
+    # For generic paths, only match same-named outputs, never a recorded input figure.
+    explicit = {target for _, _, target in pdfs}
+    for target, origin in other_pdfs.items():
+        if target not in explicit and any(p.with_suffix(".pdf").name == target.name for p in built_pdfs):
+            pdfs.append((None, origin, target))
+    for scope, origin, target in pdfs:
+        if scope is None:
+            entries = {p for p in built_pdfs if p.with_suffix(".pdf").name == target.name}
+        else:
+            entries = (main_files.get(scope) or declared_entries.get(scope) or main_files.get("")
+                       or declared_entries.get("") or set(built_pdfs))
+        if len(entries) > 1:
+            entries = ({p for p in entries if p.with_suffix(".pdf") == target}
+                       or {p for p in entries if p.stem == target.stem} or entries)
+        digest = sha256(target)
+        if not any(digest in built_pdfs.get(entry, set()) for entry in entries):
+            errors.append(f"{origin}: PDF differs from the reported pdf_sha256 or the digest is missing. "
+                          "Copy the PDF from the corresponding verified build")
+        elif len(entries) > 1:
+            manual.append(f"{origin}: identify the corresponding main_tex alongside this PDF")
 
 
 def validate(case, result, output_root, required, artifacts, files=(), reports=(), inventory=None):

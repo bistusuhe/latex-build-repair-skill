@@ -418,7 +418,7 @@ class SkillTests(unittest.TestCase):
             "Bare & 18.2", "Bare & 12.6").replace("Coated & 12.6", "Coated & 18.2"), encoding="utf-8")
         (out / "references.bib").write_text(benchmark["FILES"]["project/references.bib"].replace(
             "fixture.draft", "fixture.reference"), encoding="utf-8")
-        self.write("trial/off/output/changes.md", "Corrected against source.txt, lines 2–4.")
+        shutil.copyfile(ROOT / "local-check/author-handoff/output/changes.md", out / "changes.md")
         self.write("trial/off/output/result.json", '{"case_id":"calibration-r7","artifact":"main.tex","status":"complete"}')
         for pellet, reference, errors in [(50, 5, 1), (5, 50, 0)]:
             with self.subTest(pellet=pellet):
@@ -459,4 +459,8 @@ class SkillTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    if len(sys.argv) > 1:
+        unittest.main(verbosity=2)
+    else:
+        suite = unittest.defaultTestLoader.discover(str(ROOT / "local-check"), pattern="test_*.py")
+        raise SystemExit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())

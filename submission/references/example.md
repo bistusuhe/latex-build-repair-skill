@@ -11,7 +11,7 @@ The fixture defines the normalized score as $s=x/x_0$.
 \end{document}
 ```
 
-Invoke the Skill by asking the Agent to repair and verify the LaTeX project and keep a source record. To reproduce just the build verification, run the following with Python 3.10+, latexmk and pdfLaTeX available. Replace `<skill-dir>` with the installation directory. Choose a new build directory for every independent run.
+Ask the Agent to repair and verify the LaTeX project and keep a source record. For the build below install Python 3.10+, latexmk, pdfLaTeX and Poppler’s `pdftotext`. The last tool is required by `--expect-text`. If unavailable, that check remains unverified and the script returns `needs_review`. Replace `<skill-dir>` with the installation directory. Choose a new build directory for every independent run.
 
 ```sh
 python3 <skill-dir>/scripts/verify_build.py main.tex --engine pdflatex --build-dir check --expect-class article --expect-label sec:method 1 --expect-text "See Section 1."

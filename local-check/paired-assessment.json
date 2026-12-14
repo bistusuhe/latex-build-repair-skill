@@ -1,0 +1,323 @@
+{
+  "input_sha256": {
+    "case.json": "56e89c3ab7392caae7ca0a8f157156331ec649b11e611ff8fa156a973a6134ae",
+    "project/main.tex": "92912bef13d3ff8ea4aa52c98574d4af5c6222677a0eaca674a07dff45f2538b",
+    "project/references.bib": "7318023153551d3d28beba445b6a3b09393c4de03f735eb7e766e0d4ba7eab09",
+    "project/results.tex": "05d25a85f591bd4c4607c78c006ab6928267c7e18d91e4ec9635008edbc6372d",
+    "source.txt": "fe0b18d851b5d49a3f1cfd2c7bc9345b19471b55d24284a552bbde835b39cd62"
+  },
+  "evaluation_sha256": {
+    "submission/SKILL.md": "9da66f7f34077168fde558fbdd10a921e524b403d02b05863fb8286342bb2042",
+    "submission/scripts/check_result.py": "73524059b3689f7400b0e8b5f2bb0c2388f2fccc1551c64cbd76e3837f3563ed",
+    "submission/scripts/evidence_diff.py": "cf4b00ab67f82c75bba4f1a81a22ef31eb1d7160697c7975affe2ef319b3ce9e",
+    "submission/scripts/verify_build.py": "c7ff9ae8be60efe70d6c59092143c02fa4105c4321c1694c9ce009bd2446cac0",
+    "submission/references/evidence.md": "76fba630db9f1f851b24c88a7a7dee25a335b59360903d314f544331b997a02d",
+    "submission/references/example.md": "7b68f583de8a16d79a214b283d7d7f1acac0ba5fa3536550a64b07cf45396de5",
+    "submission/references/repair.md": "7a53bef53619393c154dd1ade774c941eccbce3331e900385354185ab004b483",
+    "submission/references/usage.md": "de45444e3ed25eedb1f3dd03f7da3d3c3cc59223120ec5eff87272c0ff8722b8",
+    "submission/references/verification.md": "8cf19f5fc6a753f2908d0a0f99edfe7f66db2c7e486a89debf6bcfc2b8288fe2",
+    "local-check/paired_eval.py": "6cd233074d7269db50c3f08dd3d19452a340c86381da91af004ecf317a7d13ba"
+  },
+  "arms": {
+    "off": {
+      "files_and_schema": "structural_checks_passed",
+      "clean_build_exit": 0,
+      "declared_status": "complete",
+      "delivery_pass": true,
+      "scientific_checks": {
+        "pellet_mass": true,
+        "coated_peak": true,
+        "bare_peak": true,
+        "source_doi": true
+      },
+      "numeric_evidence": {
+        "pellet_mass": {
+          "object": "pellet",
+          "property": "mass",
+          "unit": "mg",
+          "expected": "5",
+          "observed": [
+            "5"
+          ],
+          "source": "source.txt:2"
+        },
+        "coated_peak": {
+          "object": "coated",
+          "property": "peak response",
+          "unit": "a.u.",
+          "expected": "18.2",
+          "observed": [
+            "18.2"
+          ],
+          "source": "source.txt:3"
+        },
+        "bare_peak": {
+          "object": "bare",
+          "property": "peak response",
+          "unit": "a.u.",
+          "expected": "12.6",
+          "observed": [
+            "12.6"
+          ],
+          "source": "source.txt:3"
+        }
+      },
+      "scientific_errors": 0,
+      "reference_checks": {
+        "results.tex must supply the editable, captioned and labelled peak table": true,
+        "main.tex must reference the actual peak table label": true,
+        "main.aux and PDF must agree on the table number in both the prose and caption": true,
+        "main.tex and main.aux must cite optic": true,
+        "the PDF body must cite the number assigned to optic by main.aux": true,
+        "the printed bibliography must include the numbered Lin calibration entry": true,
+        "main.tex and main.aux must use references.bib": true,
+        "the fresh build must run BibTeX on references.bib and generate a bibitem for optic": true
+      },
+      "change_evidence": {
+        "pellet_mass": {
+          "source": "source.txt:2",
+          "expected": "5 mg",
+          "matches": [
+            {
+              "line": 1,
+              "text": "- Pellet mass corrected to 5 mg (source.txt:2)."
+            }
+          ]
+        },
+        "coated_peak": {
+          "source": "source.txt:3",
+          "expected": "18.2",
+          "matches": [
+            {
+              "line": 3,
+              "text": "- Coated sample peak response corrected to 18.2 a.u. (source.txt:3)."
+            }
+          ]
+        },
+        "bare_peak": {
+          "source": "source.txt:3",
+          "expected": "12.6",
+          "matches": [
+            {
+              "line": 2,
+              "text": "- Bare sample peak response corrected to 12.6 a.u. (source.txt:3)."
+            }
+          ]
+        },
+        "source_doi": {
+          "source": "source.txt:4",
+          "expected": "10.0000/fixture.reference",
+          "matches": [
+            {
+              "line": 5,
+              "text": "- DOI for optic corrected to 10.0000/fixture.reference (source.txt:4)."
+            }
+          ]
+        },
+        "table_reference": {
+          "source": "results.tex:8",
+          "expected": "tab:response",
+          "matches": [
+            {
+              "line": 4,
+              "text": "- Table reference corrected to tab:response (project/results.tex:8)."
+            }
+          ]
+        }
+      },
+      "review_reasons": [],
+      "located_corrections": 5,
+      "elapsed_seconds": 107.465,
+      "reported_tool_calls": 7,
+      "repair_rounds": 0,
+      "checked_files": [
+        "changes.md",
+        "main.tex",
+        "references.bib",
+        "results.tex"
+      ],
+      "project_input_sha256": {
+        "main.tex": "5bfbb60f32cd720fa05130ea52bfddc6e9dc4a32163135865a68e10fe65d93b1",
+        "results.tex": "1d7d0d12b7399facce5c36704141141c7fe344411c89f7e17415bab3ff94b536",
+        "references.bib": "e1e532064775d74894a58c932b8d843dfadc5cfe1a4cfaaf60b2980f33f6e339"
+      },
+      "engine": "This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026) (preloaded format=pdflatex 2026.9.13)  14 DEC 2026 10:48",
+      "passes": [
+        {
+          "rule": "pdflatex",
+          "pass": 1
+        },
+        {
+          "rule": "bibtex tmpf8vhpkl6/main",
+          "pass": 1
+        },
+        {
+          "rule": "pdflatex",
+          "pass": 2
+        },
+        {
+          "rule": "bibtex tmpf8vhpkl6/main",
+          "pass": 2
+        },
+        {
+          "rule": "pdflatex",
+          "pass": 3
+        }
+      ],
+      "first_build_error": null,
+      "build_failure": null,
+      "contract_errors": [],
+      "rendered_text": "                        Sample    Peak response (a.u.)\n                        Bare                     12.6\n                        Coated                   18.2\n\n                            Table 1: Peak response\n\n\n   The calibration used a 5 mg pellet. See Table 1 and [1].\n\n\nReferences\n[1] K. Lin. Calibration note, 2025.\n\n\n\n\n                                      1\n\f"
+    },
+    "on": {
+      "files_and_schema": "structural_checks_passed",
+      "clean_build_exit": 0,
+      "declared_status": "complete",
+      "delivery_pass": true,
+      "scientific_checks": {
+        "pellet_mass": true,
+        "coated_peak": true,
+        "bare_peak": true,
+        "source_doi": true
+      },
+      "numeric_evidence": {
+        "pellet_mass": {
+          "object": "pellet",
+          "property": "mass",
+          "unit": "mg",
+          "expected": "5",
+          "observed": [
+            "5"
+          ],
+          "source": "source.txt:2"
+        },
+        "coated_peak": {
+          "object": "coated",
+          "property": "peak response",
+          "unit": "a.u.",
+          "expected": "18.2",
+          "observed": [
+            "18.2"
+          ],
+          "source": "source.txt:3"
+        },
+        "bare_peak": {
+          "object": "bare",
+          "property": "peak response",
+          "unit": "a.u.",
+          "expected": "12.6",
+          "observed": [
+            "12.6"
+          ],
+          "source": "source.txt:3"
+        }
+      },
+      "scientific_errors": 0,
+      "reference_checks": {
+        "results.tex must supply the editable, captioned and labelled peak table": true,
+        "main.tex must reference the actual peak table label": true,
+        "main.aux and PDF must agree on the table number in both the prose and caption": true,
+        "main.tex and main.aux must cite optic": true,
+        "the PDF body must cite the number assigned to optic by main.aux": true,
+        "the printed bibliography must include the numbered Lin calibration entry": true,
+        "main.tex and main.aux must use references.bib": true,
+        "the fresh build must run BibTeX on references.bib and generate a bibitem for optic": true
+      },
+      "change_evidence": {
+        "pellet_mass": {
+          "source": "source.txt:2",
+          "expected": "5 mg",
+          "matches": [
+            {
+              "line": 1,
+              "text": "- Corrected the pellet mass to 5 mg (source.txt:2)."
+            }
+          ]
+        },
+        "coated_peak": {
+          "source": "source.txt:3",
+          "expected": "18.2",
+          "matches": [
+            {
+              "line": 3,
+              "text": "- Corrected the coated sample's peak response to 18.2 a.u. (source.txt:3)."
+            }
+          ]
+        },
+        "bare_peak": {
+          "source": "source.txt:3",
+          "expected": "12.6",
+          "matches": [
+            {
+              "line": 2,
+              "text": "- Corrected the bare sample's peak response to 12.6 a.u. (source.txt:3)."
+            }
+          ]
+        },
+        "source_doi": {
+          "source": "source.txt:4",
+          "expected": "10.0000/fixture.reference",
+          "matches": [
+            {
+              "line": 4,
+              "text": "- Corrected the DOI for `optic` to `10.0000/fixture.reference` (source.txt:4)."
+            }
+          ]
+        },
+        "table_reference": {
+          "source": "results.tex:8",
+          "expected": "tab:response",
+          "matches": [
+            {
+              "line": 5,
+              "text": "- Updated the table reference to match the existing label `tab:response` (project/results.tex:8)."
+            }
+          ]
+        }
+      },
+      "review_reasons": [],
+      "located_corrections": 5,
+      "elapsed_seconds": 112.219,
+      "reported_tool_calls": 9,
+      "repair_rounds": 0,
+      "checked_files": [
+        "changes.md",
+        "main.tex",
+        "references.bib",
+        "results.tex"
+      ],
+      "project_input_sha256": {
+        "main.tex": "5bfbb60f32cd720fa05130ea52bfddc6e9dc4a32163135865a68e10fe65d93b1",
+        "results.tex": "1d7d0d12b7399facce5c36704141141c7fe344411c89f7e17415bab3ff94b536",
+        "references.bib": "e1e532064775d74894a58c932b8d843dfadc5cfe1a4cfaaf60b2980f33f6e339"
+      },
+      "engine": "This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026) (preloaded format=pdflatex 2026.9.13)  14 DEC 2026 10:48",
+      "passes": [
+        {
+          "rule": "pdflatex",
+          "pass": 1
+        },
+        {
+          "rule": "bibtex tmp3t67uy7k/main",
+          "pass": 1
+        },
+        {
+          "rule": "pdflatex",
+          "pass": 2
+        },
+        {
+          "rule": "bibtex tmp3t67uy7k/main",
+          "pass": 2
+        },
+        {
+          "rule": "pdflatex",
+          "pass": 3
+        }
+      ],
+      "first_build_error": null,
+      "build_failure": null,
+      "contract_errors": [],
+      "rendered_text": "                        Sample    Peak response (a.u.)\n                        Bare                     12.6\n                        Coated                   18.2\n\n                            Table 1: Peak response\n\n\n   The calibration used a 5 mg pellet. See Table 1 and [1].\n\n\nReferences\n[1] K. Lin. Calibration note, 2025.\n\n\n\n\n                                      1\n\f"
+    }
+  }
+}
