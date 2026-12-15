@@ -36,10 +36,10 @@ DIAGNOSTICS = {
     "error": re.compile(r"^!|\b(?:LaTeX|Package .+?|Class .+?) Error:|\bEmergency stop\b|no\s+(?:writable|writeable)\s+cache path|^\s*ERROR -|Could not open (?:biber|bibtex) log file|Error return from ['\"](?:biber|bibtex)\b|^\s*I found no \S+ command", re.I),
 }
 REVIEW = {"error", "unresolved", "duplicate_label", "rerun_needed", "missing_glyph",
-          "missing_source", "external_input"}
+          "missing_source", "external_input", "omitted_include"}
 
 
-def resolved_labels(aux, build):
+def resolved_labels(aux, build, omissions=None):
     """Read label numbers from the final aux tree. Never execute auxiliary TeX."""
     labels, seen, pending = {}, set(), [aux]
     while pending:
@@ -50,7 +50,16 @@ def resolved_labels(aux, build):
         for line_no, line in enumerate(read_text(path).splitlines(), 1):
             include = re.match(r"\s*\\@input\{([^{}]+)\}", line)
             if include:
-                pending.append(build / include[1])
+                child = (build / include[1]).resolve()
+                if child.suffix == ".aux" and child.is_relative_to(build):
+                    pending.append(child)
+                    # LaTeX writes \@input even for chapters skipped by \includeonly.
+                    # The recorder can list their .tex files despite no typesetting.
+                    if omissions is not None and not child.is_file():
+                        omissions.append({"category": "omitted_include",
+                                          "file": path.relative_to(build).as_posix(), "line": line_no,
+                                          "message": f"No fresh {include[1]} for this include. Check "
+                                                     r"\includeonly and confirm the required chapter in the PDF."})
             label = re.match(r"\s*\\newlabel\{([^{}]+)\}\s*\{\s*\{", line)
             if not label:
                 continue
@@ -121,7 +130,26 @@ def entry_class(entry, project):
             "file": entry.relative_to(project).as_posix(), "line": source.count("\n", 0, decl.start()) + 1}
 
 
-def manuscript_checks(args, declaration, classes, packages, labels, hashes, pdf, unused_options):
+def reference_sites(root, hashes, expectations):
+    """Find literal prose around a reference, excluding commented and example text."""
+    sites = [[] for _ in expectations]
+    if not expectations:
+        return sites
+    ignore = re.compile(r"\\begin\s*\{(verbatim\*?|Verbatim\*?|lstlisting|minted)\}.*?\\end\s*\{\1\}"
+                        r"|\\verb(?![a-zA-Z])\*?(\S)[^\n]*?\2|\\[\\%]|%[^\n]*", re.S)
+    for name in hashes:
+        if Path(name).suffix.lower() not in {".tex", ".ltx"}:
+            continue
+        source = ignore.sub(lambda m: " " + "\n" * m[0].count("\n"), read_text(root / name)).replace("~", " ")
+        for index, (key, phrase) in enumerate(expectations):
+            prefix, suffix = (r"\s+".join(map(re.escape, p.split(" "))) for p in phrase.split("{ref}"))
+            pattern = prefix + r"\\ref\*?\s*\{" + re.escape(key) + r"\}" + suffix
+            for match in re.finditer(pattern, source):
+                sites[index].append({"file": name, "line": source.count("\n", 0, match.start()) + 1})
+    return sites
+
+
+def manuscript_checks(args, declaration, classes, packages, labels, hashes, pdf, unused_options, root):
     checks = []
 
     def check(kind, name, expected, observed, location=None):
@@ -148,8 +176,15 @@ def manuscript_checks(args, declaration, classes, packages, labels, hashes, pdf,
         check("label", name, number, label.get("number"), label)
     for name, digest in args.expect_input:
         check("input_sha256", name, digest.lower(), hashes.get(name))
-    if args.expect_text:
-        checks.extend(pdf_text_checks(pdf, args.expect_text, args.timeout))
+    phrases = list(args.expect_text)
+    sites = reference_sites(root, hashes, args.expect_ref)
+    for (key, phrase), locations in zip(args.expect_ref, sites):
+        number = labels.get(key, {}).get("number")
+        check("reference_site", key, phrase, phrase if locations and number else None, locations)
+        if number:
+            phrases.append(phrase.replace("{ref}", number))
+    if phrases:
+        checks.extend(pdf_text_checks(pdf, phrases, args.timeout))
     return checks
 
 
@@ -232,7 +267,7 @@ def distribution_root():
     return None
 
 
-def build_inputs(entry, recorder, bibliography_log, database, project, build, rc_files):
+def build_inputs(entry, recorder, bibliography_log, database, project, build, rc_files, cwd=None):
     # The .fls covers TeX. The latexmk database also records backend inputs such as local .bst files.
     paths = [line[6:] for line in recorder.splitlines() if line.startswith("INPUT ")]
     paths.extend(re.findall(r"^Database file #\d+: (.+)$", bibliography_log, re.M))
@@ -245,15 +280,21 @@ def build_inputs(entry, recorder, bibliography_log, database, project, build, rc
     for path, digest in [(path, None) for path in paths] + recorded_md5:
         # Keep the spelling TeX used, including project-local symlinks.
         raw = Path(path.strip())
-        candidate = Path(os.path.abspath(project / raw))
-        if candidate.is_relative_to(build):
+        original = (cwd or project) / raw
+        candidate = Path(os.path.abspath(original))
+        resolved = original.resolve()
+        if candidate.is_relative_to(build) and resolved.is_relative_to(build):
+            continue
+        if candidate.is_relative_to(project) and (not resolved.is_relative_to(project)
+                                                   or resolved != candidate.resolve()):
+            external.add(raw.as_posix())
             continue
         if not candidate.is_relative_to(project):
             # Always surface escaping relative paths. Absolute TeX distribution files
             # are environment dependencies. A local absolute style must still be noted.
             if not raw.is_absolute():
                 external.add(raw.as_posix())
-            elif raw.suffix.lower() in DOCUMENT_SUFFIXES:
+            elif raw.suffix.lower() in DOCUMENT_SUFFIXES or path in rc_files:
                 installed = (candidate.is_relative_to(dist) if dist else
                              any(part.lower() == "texmf-dist" for part in candidate.parts))
                 if not installed:
@@ -341,6 +382,8 @@ def main():
     parser.add_argument("--engine", choices=ENGINES, required=True)
     parser.add_argument("--build-dir", type=Path, required=True)
     parser.add_argument("--cwd", type=Path, help="Required project working directory (defaults to the entry file's directory)")
+    parser.add_argument("--project-root", type=Path, help="Delivered tree containing the working directory and shared files")
+    parser.add_argument("--partial", action="store_true", help="Intentional subset build, allow omitted includes and report them")
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--project-rc", action="store_true", help="Load inspected, trusted latexmk rc files")
     parser.add_argument("--expect-class", metavar="NAME", help="Required primary document class")
@@ -353,10 +396,15 @@ def main():
                         help="Check a pinned template or other compiled input against its supplied original")
     parser.add_argument("--expect-text", action="append", default=[], metavar="PHRASE",
                         help="Check text required on a rendered PDF page using pdftotext")
+    parser.add_argument("--expect-ref", action="append", nargs=2, default=[], metavar=("KEY", "PHRASE"),
+                        help="Check a literal reference in the source and PDF, e.g. 'See Table {ref}.'")
     args = parser.parse_args()
     entry = args.entry.resolve()
     build = args.build_dir.resolve()
     project = args.cwd.resolve() if args.cwd else entry.parent
+    root = args.project_root.resolve() if args.project_root else project
+    if not project.is_relative_to(root):
+        parser.error("--project-root must contain the working directory")
     if not entry.is_file() or entry.suffix.lower() != ".tex":
         parser.error("entry must be an existing .tex file")
     if not project.is_dir() or not entry.is_relative_to(project):
@@ -365,6 +413,10 @@ def main():
         parser.error("timeout must be a positive number of seconds")
     if any(not phrase.strip() for phrase in args.expect_text):
         parser.error("--expect-text requires a nonempty phrase")
+    args.expect_ref = [(key, " ".join(phrase.split())) for key, phrase in args.expect_ref]
+    for key, phrase in args.expect_ref:
+        if not key.strip() or phrase.count("{ref}") != 1 or not phrase.replace("{ref}", "").strip():
+            parser.error("--expect-ref requires a label and a contextual phrase with one {ref} placeholder")
     for name, digest in args.expect_input:
         if Path(name).anchor or ".." in Path(name).parts or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
             parser.error("--expect-input requires a project-relative path and a SHA-256 digest")
@@ -410,14 +462,14 @@ def main():
     rc_list = re.search(r"(?m)^Rc files read:\n((?:[ \t]+[^\n]+\n)+)", output) if args.project_rc else None
     rc_files = [line.strip() for line in rc_list[1].splitlines() if line.strip() != "NONE"] if rc_list else []
     inputs, external = build_inputs(entry, recorder_text, bibliography_log,
-                                    read_text(build / f"{entry.stem}.fdb_latexmk"), project, build, rc_files)
+                                    read_text(build / f"{entry.stem}.fdb_latexmk"), root, build, rc_files, project)
     hashes = {}
     if return_code == 0 and not failure:
         if not any(line.startswith("INPUT ") for line in recorder_text.splitlines()):
             failure = "Missing TeX recorder inputs; rebuild with -recorder"
         else:
             try:
-                hashes = input_hashes(project, inputs, started_ns, args.project_rc)
+                hashes = input_hashes(root, inputs, started_ns, args.project_rc)
             except (OSError, ValueError) as exc:
                 failure = f"Could not bind build inputs: {exc}"
     pdf_hash = None
@@ -447,16 +499,23 @@ def main():
         if declaration:
             inventory = classes if declaration[1] == "Document Class" else packages
             inventory.setdefault(declaration[2], {"file": log.name, "line": line_no, "description": declaration[3]})
-    labels = resolved_labels(build / f"{entry.stem}.aux", build)
-    declaration = entry_class(entry, project)
+    omissions = []
+    labels = resolved_labels(build / f"{entry.stem}.aux", build, omissions)
+    if not args.partial:
+        findings.extend(omissions)
+    declaration = entry_class(entry, root)
     unused = {opt.strip() for group in re.findall(r"Unused global option\(s\):\s*\[([^\]]*)\]", final_log)
               for opt in group.split(",")}
-    checks = [] if failed else manuscript_checks(args, declaration, classes, packages, labels, hashes, pdf, unused)
+    checks = [] if failed else manuscript_checks(args, declaration, classes, packages, labels, hashes, pdf, unused, root)
     if not failed and (any(item["category"] in REVIEW for item in findings)
                        or any(check["status"] != "passed" for check in checks)):
         status = "needs_review"
-    replay = [entry.relative_to(project).as_posix(), "--cwd", ".", "--engine", args.engine,
+    replay = [entry.relative_to(root).as_posix(), "--cwd", project.relative_to(root).as_posix(), "--engine", args.engine,
               "--build-dir", "<fresh-build-dir>", "--timeout", str(args.timeout)]
+    if root != project:
+        replay.extend(["--project-root", "."])
+    if args.partial:
+        replay.append("--partial")
     if args.project_rc:
         replay.append("--project-rc")
     if args.expect_class:
@@ -465,7 +524,8 @@ def main():
                          ("--expect-package", args.expect_package), ("--expect-text", args.expect_text)]:
         for value in values:
             replay.extend([flag, value])
-    for flag, pairs in [("--expect-label", args.expect_label), ("--expect-input", args.expect_input)]:
+    for flag, pairs in [("--expect-label", args.expect_label), ("--expect-input", args.expect_input),
+                        ("--expect-ref", args.expect_ref)]:
         for pair in pairs:
             replay.extend([flag, *pair])
     passes = re.findall(r"^Run number (\d+) of rule '([^']+)'", output, flags=re.M)
@@ -474,7 +534,10 @@ def main():
         "return_code": return_code,
         "failure": failure or ("Compiler or backend returned a nonzero exit" if return_code not in (0, None) else None)
         or ("Missing or invalid PDF or missing final log" if not pdf_hash or not final_log else None),
-        "entry": entry.relative_to(project).as_posix(),
+        "entry": entry.relative_to(root).as_posix(),
+        "project_root": str(root),
+        "scope": "partial" if args.partial else "full",
+        "omitted_includes": omissions,
         "cwd": str(project),
         "command": command,
         "rebuild_arguments": replay,

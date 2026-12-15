@@ -100,6 +100,46 @@ class BuildTests(unittest.TestCase):
                             engine="xelatex")
         self.assertEqual(report["status"], "verified", report)
 
+    def test_active_subset_is_not_a_verified_full_manuscript(self):
+        for name, text in [("intro", "Study design."), ("results", "Result marker 413.")]:
+            (self.project / (name + ".tex")).write_text(text, encoding="utf-8")
+        body = r"\include{intro}\include{results}"
+        self.source(body, r"\includeonly{intro}")
+        full = self.build("subset")
+        self.assertEqual(full["status"], "needs_review", full)
+        self.assertIn("results.aux", full["omitted_includes"][0]["message"])
+        self.assertIn("omitted_include", {d["category"] for d in full["diagnostics"]})
+        partial = self.build("extract", "--partial", "--expect-text", "Study design.")
+        self.assertEqual((partial["status"], partial["scope"]), ("verified", "partial"), partial)
+        self.assertIn("--partial", partial["rebuild_arguments"])
+        self.assertTrue(partial["omitted_includes"])
+        self.source(body, r"\includeonly{intro,results}")
+        complete = self.build("complete", "--expect-text", "Result marker 413.")
+        self.assertEqual(complete["status"], "verified", complete)
+        self.assertEqual(complete["omitted_includes"], [])
+
+    def test_reference_requires_key_at_use_site_and_printed_sentence(self):
+        body = r"""% Accuracy is shown in Table~\ref{tab:accuracy}.
+\verb|Accuracy is shown in Table~\ref{tab:accuracy}.|
+
+Accuracy is shown in
+Table~\ref{tab:latency}.
+\begin{table}[ht]\caption{Accuracy}\label{tab:accuracy}93 percent\end{table}
+\begin{table}[ht]\caption{Latency}\label{tab:latency}8 ms\end{table}"""
+        flags = ("--expect-label", "tab:accuracy", "1", "--expect-ref", "tab:accuracy",
+                 "Accuracy is shown in Table {ref}.")
+        self.source(body)
+        bad = self.build("wrong", *flags)
+        self.assertEqual(bad["status"], "needs_review", bad)
+        self.assertEqual({c["kind"] for c in bad["manuscript_checks"] if c["status"] == "mismatch"},
+                         {"reference_site", "pdf_text"})
+        self.source(body.replace(r"\ref{tab:latency}", r"\ref{tab:accuracy}"))
+        good = self.build("right", *flags)
+        self.assertEqual(good["status"], "verified", good)
+        self.assertIn("--expect-ref", good["rebuild_arguments"])
+        self.assertEqual(good["manuscript_checks"][1]["location"], [{"file": "main.tex", "line": 7}])
+        self.assertTrue(good["manuscript_checks"][2]["pdf_pages"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

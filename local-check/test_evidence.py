@@ -19,6 +19,37 @@ def changes(before, after, suffix=".tex"):
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_reassigned_values_and_cites_keep_source_sentences(self):
+        for old, new in [
+                ("Group A received 5 mg. Group B received 20 mg.", "Group B received 5 mg. Group A received 20 mg."),
+                ("对照组为12例，实验组为25例。", "实验组为12例，对照组为25例。"),
+                (r"Yield rose \cite{a}. Cost fell \cite{b}.", r"Cost fell \cite{a}. Yield rose \cite{b}.")]:
+            result = changes("Notes.\n" + old, "Notes.\n\n" + new)
+            self.assertEqual(set(result), {"claim_context"})
+            edits = result["claim_context"]
+            for side, expected, line in [("before", old, 2), ("after", new, 3)]:
+                self.assertEqual(" ".join(e[side][0]["text"] for e in edits), expected)
+                self.assertEqual(edits[0][side][0]["line"], line)
+
+    def test_context_ignores_wraps_comments_and_tables(self):
+        a = "Group A received 5 mg. % Group C\n" + r"\begin{tabular}{lr} Group & Dose \\ A & 5 \\\end{tabular}"
+        b = a.replace("A received", "A\nreceived").replace("Group C", "Group D").replace("A &", "B &")
+        self.assertNotIn("claim_context", changes(a, b))
+
+    def test_batch_keeps_each_source_and_guards_all_inputs(self):
+        with tempfile.TemporaryDirectory(dir=HERE) as tmp:
+            work = Path(tmp)
+            for name, text in [("a.tex", "A 5 mg."), ("b.tex", "B 5 mg."),
+                               ("a.bib", "@article{k,doi={a}}"), ("b.bib", "@article{k,doi={b}}")]:
+                (work / name).write_text(text, encoding="utf-8")
+            cmd = [sys.executable, SCRIPT, "a.tex", "b.tex", "--also", "a.bib", "b.bib", "--report", "batch.json", "--patch"]
+            self.assertNotEqual(subprocess.run([*cmd, "a.bib"], cwd=work, capture_output=True).returncode, 0)
+            subprocess.run([*cmd, "batch.diff"], cwd=work, capture_output=True, check=True)
+            tex, bib = json.loads((work / "batch.json").read_text(encoding="utf-8"))["files"]
+            self.assertIn("claim_context", tex["candidates"])
+            self.assertIn("bib_field", bib["candidates"])
+            self.assertEqual((work / "batch.diff").read_text(encoding="utf-8").count("--- "), 2)
+
     def test_chinese_numbers_signs_and_units(self):
         for gap in ("", " "):
             with self.subTest(gap=gap):

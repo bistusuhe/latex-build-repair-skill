@@ -215,6 +215,40 @@ def features(text):
     }
 
 
+def claim_contexts(text):
+    """Keep the surrounding statement when a number or cite key survives an edit."""
+    record = line_recorder(text)
+    # Tables have their own row/column alignment. Preserve offsets and separate
+    # adjacent prose even when a table is moved intact.
+    text = TABLE.sub(lambda m: "\n" * len(m[0]), text)
+    start = 0
+    for boundary in re.finditer(r"[。！？；!?;]|[.](?=\s|$)|\n[ \t]*\n+|\\(?:begin|end)\{document\}|\Z", text):
+        end = boundary.start() if boundary[0].startswith(("\n", "\\")) else boundary.end()
+        raw = text[start:end]
+        pos = start + len(raw) - len(raw.lstrip())
+        start = boundary.end()
+        sentence = " ".join(raw.split())
+        if not sentence:
+            continue
+        # A braced expression following an isolated citation is a separate group.
+        cite = PATTERNS["citation"].match(sentence)
+        if cite and re.fullmatch(r"\s*\{[^{}]*\}", sentence[cite.end():]):
+            continue
+        anchors = tuple(tuple(m[0] for m in pattern.finditer(sentence))
+                        for pattern in (PATTERNS["number"], QUANTITY, PATTERNS["citation"]))
+        if any(anchors):
+            yield anchors, record(pos, sentence)
+
+
+def context_changes(before, after):
+    left, right = list(claim_contexts(before)), list(claim_contexts(after))
+    pairs = difflib.SequenceMatcher(None, [key for key, _ in left], [key for key, _ in right], autojunk=False)
+    for i, j, count in pairs.get_matching_blocks():
+        for (_, old), (_, new) in zip(left[i:i + count], right[j:j + count]):
+            if old["text"] != new["text"]:
+                yield {"operation": "replace", "before": [old], "after": [new]}
+
+
 def claim_changes(before, after):
     left, right = before.splitlines(), after.splitlines()
     changes = []
@@ -257,6 +291,7 @@ def compare(before, after, before_path, after_path):
     candidates["bib_field"] = keyed_changes(bib_fields(before), bib_fields(after), ("key", "field"))
     if any(Path(p).suffix.lower() in {".tex", ".ltx", ".txt", ".md"} for p in (before_path, after_path)):
         candidates["claim_qualifier"] = claim_changes(old_text, new_text)
+        candidates["claim_context"] = list(context_changes(old_text, new_text))
     return {
         "before": before_path, "after": after_path,
         "candidates": {kind: entries for kind, entries in candidates.items() if entries},
@@ -267,23 +302,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
+    parser.add_argument("--also", nargs=2, type=Path, action="append", default=[], metavar=("BEFORE", "AFTER"),
+                        help="Add a file pair to a combined report and patch")
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--patch", type=Path, help="Also write a unified line diff")
     args = parser.parse_args()
-    sources = {args.before.resolve(), args.after.resolve()}
+    pairs = [(args.before, args.after), *args.also]
+    sources = {path.resolve() for pair in pairs for path in pair}
     destinations = [path.resolve() for path in (args.report, args.patch) if path is not None]
     if sources.intersection(destinations) or len(set(destinations)) != len(destinations):
         parser.error("report and patch must be distinct from each other and both inputs")
     try:
-        before, after = (path.read_text(encoding="utf-8-sig") for path in (args.before, args.after))
-        report = compare(before, after, args.before.as_posix(), args.after.as_posix())
+        reports, patch = [], []
+        for old, new in pairs:
+            before, after = (path.read_text(encoding="utf-8-sig") for path in (old, new))
+            item = compare(before, after, old.as_posix(), new.as_posix())
+            reports.append(item)
+            if args.patch:
+                patch.extend(difflib.unified_diff(before.splitlines(), after.splitlines(),
+                                                  item["before"], item["after"], lineterm=""))
+        report = {"files": reports} if args.also else reports[0]
         args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         if args.patch:
-            delta = difflib.unified_diff(before.splitlines(), after.splitlines(), report["before"], report["after"], lineterm="")
-            args.patch.write_text("".join(line + "\n" for line in delta), encoding="utf-8")
+            args.patch.write_text("".join(line + "\n" for line in patch), encoding="utf-8")
     except (OSError, UnicodeError) as exc:
         parser.error(str(exc))
-    print(f"{sum(map(len, report['candidates'].values()))} candidate change groups: {args.report}")
+    count = sum(len(group) for item in reports for group in item["candidates"].values())
+    print(f"{count} candidate change groups: {args.report}")
 
 
 if __name__ == "__main__":

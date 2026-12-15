@@ -201,11 +201,12 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def inspect_files(root, declarations, reports, errors, manual, inventory):
+def inspect_files(root, declarations, reports, errors, manual, inventory, preserve=()):
     visited = set()
     recorded = {}
     launch_dirs = {}
     built_pdfs = {}
+    preserved = set()
 
     def check(path, origin):
         try:
@@ -222,6 +223,17 @@ def inspect_files(root, declarations, reports, errors, manual, inventory):
             inventory.append(label)
         return target
 
+    for path, digest in preserve:
+        if Path(path).anchor or ".." in Path(path).parts or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+            errors.append("--preserve requires an output-relative path and an original SHA-256")
+            continue
+        target = check(path, "--preserve")
+        if target:
+            if sha256(target) != digest.lower():
+                errors.append(f"{path}: preserved file differs from its original SHA-256")
+            else:
+                preserved.add(target)
+
     for report_path in reports:
         report = strict_json(report_path)
         if not isinstance(report, dict) or report.get("status") != "verified":
@@ -231,9 +243,16 @@ def inspect_files(root, declarations, reports, errors, manual, inventory):
             errors.append(f"{report_path}: incomplete build report")
             continue
         cwd = Path(report["cwd"]).resolve()
-        if not cwd.is_relative_to(root):
+        project_root = report.get("project_root", report["cwd"])
+        if not isinstance(project_root, str):
+            errors.append(f"{report_path}: invalid project root")
+            continue
+        project = Path(project_root).resolve()
+        if not project.is_relative_to(root) or not cwd.is_relative_to(project) or not cwd.is_dir():
             errors.append(f"{report_path}: rebuild from the delivered tree inside {root}")
             continue
+        if report.get("scope") == "partial":
+            manual.append(f"{report_path}: partial build. Confirm that the requested scope permits all omitted chapters")
         names = [report["entry"], *report["project_inputs"]]
         if any(not isinstance(n, str) or not n or Path(n).anchor or ".." in Path(n).parts for n in names):
             errors.append(f"{report_path}: expected project-relative input paths")
@@ -247,8 +266,11 @@ def inspect_files(root, declarations, reports, errors, manual, inventory):
             if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
                 errors.append(f"{report_path}: invalid SHA-256 for {name}. Rebuild the project")
                 continue
-            target = check(str(cwd / name), str(report_path))
+            target = check(str(project / name), str(report_path))
             if target:
+                if not target.is_relative_to(project) or (name == report["entry"] and not target.is_relative_to(cwd)):
+                    errors.append(f"{name}: outside the reported project or entry working directory")
+                    continue
                 if sha256(target) != expected:
                     errors.append(f"{name}: content differs from {report_path}. Rebuild from the delivered files")
                     continue
@@ -305,8 +327,13 @@ def inspect_files(root, declarations, reports, errors, manual, inventory):
             if target not in built_pdfs:
                 errors.append(f"{origin}: no supplied build report has {name} as its entry")
         if is_tex:
+            # A pinned, uncompiled example can be delivered as-is. Never relax
+            # checks for a main field or an input observed in a real build.
+            if target in preserved and target not in launch_dirs and field not in ENTRY_FIELDS:
+                continue
             if reports and target not in launch_dirs and field not in ENTRY_FIELDS:
-                errors.append(f"{origin}: {name} is neither an entry nor a recorded input of a supplied build")
+                errors.append(f"{origin}: {name} is neither an entry nor a recorded input of a supplied build. "
+                              "For an explicitly unchanged attachment use --preserve PATH ORIGINAL_SHA256")
             if target in built_pdfs:
                 declared_entries.setdefault(scope, set()).add(target)
             for cwd in launch_dirs.get(target, {target.parent}):
@@ -344,7 +371,7 @@ def inspect_files(root, declarations, reports, errors, manual, inventory):
             manual.append(f"{origin}: identify the corresponding main_tex alongside this PDF")
 
 
-def validate(case, result, output_root, required, artifacts, files=(), reports=(), inventory=None):
+def validate(case, result, output_root, required, artifacts, files=(), reports=(), inventory=None, preserve=()):
     errors, manual = [], []
     if not isinstance(case, dict) or not isinstance(result, dict):
         return ["The case and result must both be JSON objects"], manual
@@ -372,7 +399,7 @@ def validate(case, result, output_root, required, artifacts, files=(), reports=(
                 declarations.append((pointer, value))
         except (OSError, ValueError) as exc:
             errors.append(f"{pointer}: {exc}")
-    inspect_files(output_root, declarations, reports, errors, manual, inventory if inventory is not None else [])
+    inspect_files(output_root, declarations, reports, errors, manual, inventory if inventory is not None else [], preserve)
     return errors, sorted(set(manual))
 
 
@@ -384,13 +411,15 @@ def main():
     parser.add_argument("--require", action="append", default=[], metavar="POINTER", help="Check an additional required field")
     parser.add_argument("--artifact", action="append", default=[], metavar="POINTER", help="Check a field that names a delivered file")
     parser.add_argument("--file", action="append", default=[], metavar="PATH", help="Expected output path, e.g. from a prose contract")
+    parser.add_argument("--preserve", action="append", nargs=2, default=[], metavar=("PATH", "ORIGINAL_SHA256"),
+                        help="Verify an unchanged, source-only attachment by its supplied original digest")
     parser.add_argument("--build-report", action="append", default=[], type=Path, help="Clean verification.json built from the delivered tree")
     args = parser.parse_args()
     inventory = []
     try:
         case, result = strict_json(args.case), strict_json(args.result)
         errors, manual = validate(case, result, (args.output_root or args.result.parent).resolve(),
-                                  args.require, args.artifact, args.file, args.build_report, inventory)
+                                  args.require, args.artifact, args.file, args.build_report, inventory, args.preserve)
     except (OSError, ValueError) as exc:
         errors, manual = [str(exc)], []
     status = "invalid" if errors else "manual_checks_needed" if manual else "structural_checks_passed"

@@ -78,6 +78,62 @@ class DeliveryTests(unittest.TestCase):
         self.check(1, result)
         self.check(1, {"artifacts": ["renamed.pdf"]})
 
+    def test_preserve_is_bound_to_original_and_cannot_replace_a_build(self):
+        self.write("main.tex", "Manuscript")
+        report = self.report("main.tex")
+        name = "template/example.tex"
+        template = self.write(name, r"\input{example-only}")
+        args = ("--preserve", name, hashlib.sha256(template.read_bytes()).hexdigest())
+        result = {"main_tex": "main.tex", "files": [name]}
+        self.check(1, result, report)
+        checked = self.check(0, result, report, extra=args)
+        self.assertIn(name, checked["checked_files"])
+        for field in ("main_tex", "entry_tex", "main_file"):
+            self.check(1, {field: name}, report, extra=args)
+        self.check(1, result, report, extra=("--preserve", "../output/" + name, args[-1]))
+        self.write(name, "modified")
+        self.check(1, result, report, extra=args)
+        template.unlink()
+        self.check(1, result, report, extra=args)
+
+    @unittest.skipUnless(shutil.which("latexmk") and shutil.which("pdflatex"), "requires latexmk and pdflatex")
+    def test_shared_style_survives_relocation_and_is_rehashed(self):
+        self.write("paper/main.tex", r"""\documentclass{article}
+\usepackage{../shared/labnote}
+\begin{document}\input{body}\end{document}
+""")
+        self.write("paper/body.tex", r"\study")
+        style = self.write("shared/labnote.sty", r"\newcommand{\study}{Full project.}")
+        digest = hashlib.sha256(style.read_bytes()).hexdigest()
+        moved = self.work / "copy"
+        shutil.copytree(self.out, moved)
+        args = ["paper/main.tex", "--engine", "pdflatex", "--project-root", ".", "--build-dir",
+                "paper/build", "--expect-input", "shared/labnote.sty", digest]
+        for folder in (self.out, moved):
+            run = subprocess.run([sys.executable, SCRIPTS / "verify_build.py", *args], cwd=folder,
+                                 capture_output=True, timeout=150)
+            path = folder / "paper/build/verification.json"
+            self.assertEqual(run.returncode, 0, path.read_text(encoding="utf-8") if path.exists() else run.stderr)
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(data["project_input_sha256"]["shared/labnote.sty"], digest)
+            self.assertEqual(data["entry"], "paper/main.tex")
+            self.assertEqual(data["external_inputs"], [])
+            args = ["paper/build" if arg == "<fresh-build-dir>" else arg for arg in data["rebuild_arguments"]]
+        report = self.out / "paper/build/verification.json"
+        result = {"main_tex": "paper/main.tex", "files": ["shared/labnote.sty", "paper/body.tex"]}
+        self.check(0, result, report)
+        self.write("shared/labnote.sty", "changed")
+        self.check(1, result, report)
+        self.check(1, result, moved / "paper/build/verification.json")
+
+    def test_report_cannot_extend_beyond_output(self):
+        self.write("main.tex", "Manuscript")
+        path = self.report("main.tex")
+        report = json.loads(path.read_text(encoding="utf-8"))
+        report["project_root"] = str(self.work)
+        path.write_text(json.dumps(report), encoding="utf-8")
+        self.check(1, {"main_tex": "main.tex"}, path)
+
     def test_multiple_reports_preserve_source_pdf_pairs(self):
         items, reports = [], []
         for name in ("first", "second"):

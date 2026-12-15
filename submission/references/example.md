@@ -11,10 +11,10 @@ The fixture defines the normalized score as $s=x/x_0$.
 \end{document}
 ```
 
-Ask the Agent to repair and verify the LaTeX project and keep a source record. For the build below install Python 3.10+, latexmk, pdfLaTeX and Poppler’s `pdftotext`. The last tool is required by `--expect-text`. If unavailable, that check remains unverified and the script returns `needs_review`. Replace `<skill-dir>` with the installation directory. Choose a new build directory for every independent run.
+Ask the Agent to repair and verify the LaTeX project and keep a source record. For the build below install Python 3.10+, latexmk, pdfLaTeX and Poppler’s `pdftotext`. The last tool is required by `--expect-ref` and `--expect-text`. If unavailable, that check remains unverified and the script returns `needs_review`. Replace `<skill-dir>` with the installation directory. Choose a new build directory for every independent run.
 
 ```sh
-python3 <skill-dir>/scripts/verify_build.py main.tex --engine pdflatex --build-dir check --expect-class article --expect-label sec:method 1 --expect-text "See Section 1."
+python3 <skill-dir>/scripts/verify_build.py main.tex --engine pdflatex --build-dir check --expect-class article --expect-label sec:method 1 --expect-ref sec:method "See Section {ref}."
 ```
 
 Illustrative output excerpt from `check/verification.json` follows. The full report also contains the command, pass counts, diagnostics, project-relative input paths with SHA-256 digests and the PDF checksum.
@@ -36,7 +36,7 @@ With `main.tex` and `result.json` side by side, save the following as the exampl
 Example `result.json`:
 
 ```json
-{"case_id":"demo","artifact":"main.tex","status":"complete"}
+{"case_id":"demo","artifact":"main.tex","status":"complete","evidence":[{"source":"main.tex:5 (input)","target":"main.tex:5","item":"s=x/x_0"}],"changes":["Verified the existing section reference and formula without editing."],"uncertainty":["Page layout requires visual review."]}
 ```
 
 Run `python3 <skill-dir>/scripts/check_result.py case.json result.json --build-report check/verification.json`. With Poppler's `pdftotext` available, this fixture's class, final section number and printed reference pass and `checked_files` contains `main.tex`. Changing the result path to `missing.tex` yields `invalid`. Inserting an earlier numbered section shifts `sec:method` to 2 and a fresh build reports `needs_review` for the specified numbering and printed phrase.

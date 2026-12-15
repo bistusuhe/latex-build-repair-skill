@@ -8,8 +8,8 @@ Place the Skill directory, with `SKILL.md`, `scripts/` and `references/` togethe
 
 | Tool | Input | Output |
 | --- | --- | --- |
-| `verify_build.py` | Main `.tex`, engine, empty build directory, optional `--cwd`, `--timeout`, `--project-rc`, and case-specific expectations | `verification.json`, transcript, compiler outputs and portable rebuild arguments. Exit 0 for verified build and passed requested checks, 1 for build failure, 2 for review or CLI error. See [manuscript verification](verification.md) and [repair](repair.md). |
-| `evidence_diff.py` | Original and revised UTF-8 files, `--report` JSON, optional `--patch` | Candidate change groups and optional unified diff. A successful invocation does not approve the changes. See [evidence](evidence.md). |
-| `check_result.py` | Case and result JSON, optional `--file` paths, `--artifact` or `--require` pointers, final `--build-report`, optional `--output-root` | Checked files, structural errors and outstanding manual checks. See [verification](verification.md). |
+| `verify_build.py` | Main `.tex`, engine, empty build directory, optional `--cwd`, `--project-root`, `--partial`, `--timeout`, `--project-rc`, and case-specific expectations | `verification.json`, transcript, compiler outputs and portable rebuild arguments. Exit 0 for verified build and passed requested checks, 1 for build failure, 2 for review or CLI error. See [manuscript verification](verification.md) and [repair](repair.md). |
+| `evidence_diff.py` | Original and revised UTF-8 files, repeatable `--also BEFORE AFTER`, `--report` JSON, optional `--patch` | Candidate change groups and optional unified diff. A successful invocation does not approve the changes. See [evidence](evidence.md). |
+| `check_result.py` | Case and result JSON, optional `--preserve PATH ORIGINAL_SHA256` attachments, `--file` paths, `--artifact` or `--require` pointers, final `--build-report`, optional `--output-root` | Checked files, structural errors and outstanding manual checks. See [verification](verification.md). |
 
 Use the [minimal example](example.md) to test the local toolchain. Maintain the package by testing the example after updating TeX or the scripts. Real papers may use custom build chains, macros, bibliography conventions and manuscript-specific checks, which still require the Agent's project review.
